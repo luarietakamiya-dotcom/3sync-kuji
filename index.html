@@ -413,6 +413,18 @@ body:before,body:after{width:26vw;background-size:100% auto;background-repeat:re
 .postBox .share-line{display:block;margin-top:6px}
 @media(max-width:390px){.picTools button,.picTools a,.picTools #shareChoice{font-size:12px}.picTools label{font-size:11px}}
 @media(max-width:345px){.postBox>div:first-child{flex-direction:column}#postImage{width:72%}.picTools{width:100%}}
+</style><style>
+#openSave{background:#9c2021;color:white}
+#postImage[src]{cursor:zoom-in}
+#savePanel{background:#fff9e9;border:1px solid #cc9941;color:#492519;border-radius:8px;padding:12px;margin:12px 0;scroll-margin-top:10px}
+#savePanel p{font-size:13px;line-height:1.6;margin:9px 0}
+.saveHead,.saveOptions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#savePanel button,#savePanel a{cursor:pointer;border:1px solid #bc8c42;border-radius:6px;padding:10px 12px;font:bold 14px system-ui;color:#80231c;background:#fffef9;text-decoration:none}
+.saveOptions>*{flex:auto;text-align:center}
+#savePanel #savePic{background:#a21c23;color:white}
+#fullPic{display:block;width:100%;height:auto;max-width:465px;margin:8px auto 12px}
+#fullPic,#postImage{-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto}
+#savePanel[hidden],#shareFile[hidden],#retryPic[hidden]{display:none}
 </style></head>
   <body>
     <canvas id="petals" aria-hidden="true"></canvas>
@@ -526,9 +538,20 @@ body:before,body:after{width:26vw;background-size:100% auto;background-repeat:re
 <select id="shareChoice" aria-label="Xに載せる項目"></select>
 <button type="button" id="sendPic" hidden>画像付きで共有</button>
 <button type="button" id="copyPic" disabled>画像をコピー</button>
-<a id="savePic" download>画像を保存</a>
+<button type="button" id="openSave" aria-expanded="false" aria-controls="savePanel" disabled>画像を保存</button>
 </div></div>
 <p id="picNote" role="status"></p>
+<button class="tool-btn" type="button" hidden id="retryPic">画像を作り直す</button>
+<section id="savePanel" aria-label="投稿画像を保存" hidden>
+  <div class="saveHead"><strong>投稿画像を保存</strong><button type="button" id="closeSave">閉じる</button></div>
+  <p>スマホでは下の画像を長押しして、写真に保存できます。PCでは右クリックでも保存できます。</p>
+  <img id="fullPic" alt="">
+  <div class="saveOptions">
+    <button type="button" id="shareFile" hidden>共有メニューから保存</button>
+    <a id="savePic" download>PNGをダウンロード</a>
+  </div>
+  <p id="saveAdvice" role="status">保存できないときは、アプリのメニューからSafariやChromeで開いてください。開き直すと結果が変わるため、先にスクリーンショットを残してね。</p>
+</section>
 <div class="share-line">
   <a id="shareX" target="_blank" rel="noopener noreferrer" aria-label="Xで本文を開く（画像は手動で添付）"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M2 2h6.5l5.1 6.9L19.5 2H22l-7.3 8.5L22.8 22h-6.5l-5.7-7.8L3.9 22H1.3l8-9.4L2 2zm3.4 1.8 11.8 16.4h2.2L7.5 3.8Z"/></svg>で本文を開く</a>
 </div>
@@ -1022,7 +1045,29 @@ function bell(base){
       }
       const picture=$("postImage"),savePic=$("savePic"),copyPic=$("copyPic"),sendPic=$("sendPic"),picNote=$("picNote");
 let picVersion=0,postFile=null,postText="",objectURL="";
+const openSave=$("openSave"),panel=$("savePanel"),fullPic=$("fullPic"),shareFile=$("shareFile"),retryPic=$("retryPic");
+const advice=$("saveAdvice"),defaultAdvice=advice.textContent;
+function setSavePanel(show){
+  panel.hidden=!show;
+  openSave.setAttribute("aria-expanded",String(show));
+  if(show)panel.scrollIntoView({block:"start",behavior:reduced?"instant":"smooth"});
+}
+openSave.onclick=()=>setSavePanel(panel.hidden);
+picture.onclick=()=>{if(!openSave.disabled)setSavePanel(true)};
+$("closeSave").onclick=()=>{setSavePanel(false);openSave.focus()};
+shareFile.onclick=async()=>{
+  const file=postFile;
+  if(!file)return;
+  try{await navigator.share({files:[file]})}
+  catch(e){if(file===postFile&&e.name!=="AbortError")advice.textContent="共有できませんでした。画像を長押しするか、PNGをダウンロードしてください。"}
+};
+savePic.onclick=()=>{advice.textContent="保存先の「ダウンロード」も確認してね。保存が始まらないときは、上の画像を長押しするか、右クリックで保存できます。"};
 function clearPost(){
+  setSavePanel(false);
+  openSave.disabled=true;
+  fullPic.removeAttribute("src");
+  retryPic.hidden=true;
+  advice.textContent=defaultAdvice;
   ++picVersion;
   postFile=null;
   if(objectURL)URL.revokeObjectURL(objectURL);
@@ -1041,7 +1086,8 @@ async function makePost(f,pct,info,post){
   const version=picVersion;
   const art=$("sceneImg");
   try{
-    await art.decode();
+    if(art.decode)await art.decode();
+    if(!art.naturalWidth)throw Error("image");
     if(version!==picVersion)return;
     const canvas=document.createElement("canvas");
     canvas.width=1080;canvas.height=1350;
@@ -1059,13 +1105,47 @@ async function makePost(f,pct,info,post){
     rect(0,0,1080,1350,gold);
     rect(10,10,1060,1330,dark?(f.tier===5?"#081c35":"#270e29"):"#fffaf0");
     g.strokeStyle=gold;g.lineWidth=3;g.strokeRect(23,23,1034,1304);
-    g.drawImage(art,26,26,1028,1028);
+    // Fit the full illustration with a single scale on both axes.
+    const scale=Math.min(1028/art.naturalWidth,1028/art.naturalHeight);
+    const w=art.naturalWidth*scale,h=art.naturalHeight*scale;
+    const x=540-w/2,y=540-h/2;
+    if(w<1027){
+      rect(26,26,1028,1028,"#8e1921");
+      g.save();
+      g.beginPath();g.rect(26,26,1028,1028);g.clip();
+      g.strokeStyle="#f8cb7870";g.lineWidth=2;
+      for(let row=0;row<27;row++){
+        for(let col=-1;col<14;col++){
+          const cx=26+col*84+(row%2)*42,cy=26+row*42;
+          for(let r=8;r<=42;r+=8){
+            g.beginPath();g.arc(cx,cy,r,Math.PI,2*Math.PI);g.stroke();
+          }
+        }
+      }
+      g.restore();
+      rect(x-5,y,w+10,h,gold);
+    }
+    g.drawImage(art,x,y,w,h);
     rect(26,1054,1028,6,gold);
-    const shadow=g.createLinearGradient(0,895,0,1054);
-    shadow.addColorStop(0,"#00000000");shadow.addColorStop(1,"#130519cf");
-    rect(26,895,1028,159,shadow);
-    label("3-Sync  おみくじ",64,1004,41,"#fff3c9","left",430,true);
-    label(SCENES[f.scene].cap,1014,1004,31,"white","right",495);
+    if(h<820){
+      rect(26,26,1028,y-26,"#891b21");
+      rect(26,y-6,1028,6,gold);
+      rect(26,y+h,1028,5,gold);
+      const mid=(26+y)/2;
+      label("3-Sync  おみくじ",540,mid,58,"#fff3cc","center",680,true);
+      for(const cx of [161,919]){
+        rect(cx-63,mid-1,126,2,gold);
+        g.save();g.translate(cx,mid);g.rotate(Math.PI/4);
+        rect(-10,-10,20,20,"#f6d68a");g.restore();
+      }
+      label(SCENES[f.scene].cap,540,1080-mid,44,ink,"center",945,true);
+    }else{
+      const shadow=g.createLinearGradient(0,895,0,1054);
+      shadow.addColorStop(0,"#00000000");shadow.addColorStop(1,"#130519cf");
+      rect(26,895,1028,159,shadow);
+      label("3-Sync  おみくじ",64,1004,41,"#fff3c9","left",430,true);
+      label(SCENES[f.scene].cap,1014,1004,31,"white","right",495);
+    }
     label(f.rank,66,1132,78,red,"left",554,true);
     label("シンク率  "+pct,1014,1134,40,ink,"right",365);
     rect(66,1187,948,3,gold);
@@ -1077,21 +1157,45 @@ async function makePost(f,pct,info,post){
       rows.push(a.splice(0,len).join(""));
     }
     rows.forEach((line,i)=>label(line,540,rows.length===1?1255:1230+i*46,rows.length===1?38:33,ink,"center",945));
-    const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/png"));
+    let blob=null;
+    try{if(canvas.toBlob)blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/png"))}catch{}
     if(version!==picVersion)return;
-    if(!blob)throw Error("PNG");
-    postFile=new File([blob],"3Sync-"+f.rank+"-"+f.scene+".png",{type:"image/png"});
+    const filename="3Sync-"+f.scene+".png";
+    let src;
+    if(blob){
+      try{
+        src=await new Promise((resolve,reject)=>{
+          const reader=new FileReader();
+          reader.onload=()=>resolve(reader.result);
+          reader.onerror=reader.onabort=reject;
+          reader.readAsDataURL(blob);
+        });
+      }catch{src=canvas.toDataURL("image/png")}
+    }else src=canvas.toDataURL("image/png");
+    if(version!==picVersion)return;
+    if(!src.startsWith("data:image/png;base64,"))throw Error("PNG");
+    picture.alt=fullPic.alt=f.rank+"・"+SCENES[f.scene].cap+"・シンク率 "+pct+"・"+info;
+    picture.src=fullPic.src=src;
+    if(blob){
+      try{objectURL=URL.createObjectURL(blob)}catch{}
+      try{postFile=new File([blob],filename,{type:"image/png"})}catch{}
+    }
+    savePic.href=objectURL||src;
+    savePic.download=filename;
     postText=post;
-    objectURL=URL.createObjectURL(postFile);
-    picture.alt=f.rank+"・"+SCENES[f.scene].cap+"・シンク率 "+pct+"・"+info;
-    picture.src=savePic.href=objectURL;
-    savePic.download=postFile.name;
-    copyPic.hidden=!(navigator.clipboard?.write && window.ClipboardItem);
-    copyPic.disabled=false;
-    sendPic.hidden=!(navigator.share && navigator.canShare?.({files:[postFile]}));
+    openSave.disabled=false;
+    copyPic.hidden=!(postFile && navigator.clipboard?.write && window.ClipboardItem);
+    copyPic.disabled=copyPic.hidden;
+    let canSend=false;
+    try{canSend=!!(postFile && navigator.share && navigator.canShare?.({files:[postFile]}))}catch{}
+    sendPic.hidden=shareFile.hidden=!canSend;
     picHint();
   }catch(e){
-    if(version===picVersion)picNote.textContent="画像を用意できませんでした。本文のみで投稿できます。";
+    if(version===picVersion){
+      picNote.textContent="画像を用意できませんでした。もう一度お試しください。";
+      retryPic.hidden=false;
+      retryPic.onclick=()=>makePost(f,pct,info,post);
+    }
   }
 }
 sendPic.onclick=async()=>{
