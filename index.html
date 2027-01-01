@@ -399,6 +399,20 @@ body:before,body:after{width:26vw;background-size:100% auto;background-repeat:re
 .card-actions{margin-top:14px}
 @media(max-width:390px){.share-line{gap:6px}.share-line>*{font-size:12px}#shareChoice{padding:0 2px}#fortuneSheet summary{font-size:14px;gap:6px}}
 @media(max-width:350px){.share-line{grid-template-columns:1fr}}
+</style><style>
+.postBox{margin:16px 0 0;border-top:1px solid #c69a4c;padding-top:16px}
+.postBox>div:first-child{display:flex;align-items:center;gap:12px}
+#postImage{display:block;width:43%;aspect-ratio:4/5;border-radius:5px;box-shadow:0 3px 10px #3f210b26}
+.picTools{display:grid;grid-template-columns:minmax(0,1fr);flex:1;gap:6px;min-width:0}
+.picTools label{font-size:12px;font-weight:bold}
+.picTools button,.picTools a,.picTools #shareChoice{font:bold 14px system-ui;min-height:41px;border-radius:7px}
+.picTools button,.picTools a{background:#fff4d8;border:1px solid #cfa85b;color:#702016;cursor:pointer;text-align:center;line-height:1.4;padding:10px 0;text-decoration:none}
+.picTools #sendPic{background:#ae1e22;color:#fff}
+.picTools a:not([href]),.picTools button:disabled{opacity:.55;pointer-events:none}
+#picNote{font-size:13px;line-height:1.6;margin:12px 0 8px}
+.postBox .share-line{display:block;margin-top:6px}
+@media(max-width:390px){.picTools button,.picTools a,.picTools #shareChoice{font-size:12px}.picTools label{font-size:11px}}
+@media(max-width:345px){.postBox>div:first-child{flex-direction:column}#postImage{width:72%}.picTools{width:100%}}
 </style></head>
   <body>
     <canvas id="petals" aria-hidden="true"></canvas>
@@ -506,11 +520,19 @@ body:before,body:after{width:26vw;background-size:100% auto;background-repeat:re
   <summary><span class="mincho">おみくじの詳細</span><small>全12項目</small></summary>
   <dl id="readingList"></dl>
 </details>
+<section class="postBox" aria-label="結果のシェア">
+<div><img id="postImage" alt=""><div class="picTools">
+<label for="shareChoice">投稿画像に載せる内容</label>
+<select id="shareChoice" aria-label="Xに載せる項目"></select>
+<button type="button" id="sendPic" hidden>画像付きで共有</button>
+<button type="button" id="copyPic" disabled>画像をコピー</button>
+<a id="savePic" download>画像を保存</a>
+</div></div>
+<p id="picNote" role="status"></p>
 <div class="share-line">
-  <select id="shareChoice" aria-label="Xに載せる項目"></select>
-  <a id="shareX" target="_blank" rel="noopener noreferrer" aria-label="Xに投稿する（新しいタブで投稿画面を開く）"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M2 2h6.5l5.1 6.9L19.5 2H22l-7.3 8.5L22.8 22h-6.5l-5.7-7.8L3.9 22H1.3l8-9.4L2 2zm3.4 1.8 11.8 16.4h2.2L7.5 3.8Z"/></svg>に投稿する</a>
+  <a id="shareX" target="_blank" rel="noopener noreferrer" aria-label="Xで本文を開く（画像は手動で添付）"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M2 2h6.5l5.1 6.9L19.5 2H22l-7.3 8.5L22.8 22h-6.5l-5.7-7.8L3.9 22H1.3l8-9.4L2 2zm3.4 1.8 11.8 16.4h2.2L7.5 3.8Z"/></svg>で本文を開く</a>
 </div>
-<div class="card-actions">
+</section><div class="card-actions">
               <button class="again-btn" id="againBtn" type="button">もう一度引く</button>
             </div>
           </div>
@@ -973,7 +995,7 @@ function bell(base){
         if (drawing || noise) return;
         if (noiseTimer){ clearTimeout(noiseTimer); noiseTimer = null; }
         if (pendingRecord){ record(pendingRecord); pendingRecord = null; }
-        drawing = true; sheet.open=false; share.removeAttribute("href");select.disabled=true;
+        drawing = true; sheet.open=false; clearPost();share.removeAttribute("href");select.disabled=true;
         drawBtn.disabled = true; againBtn.disabled = true;
         ac(); startMusic(); rattle();
         boxWrap.classList.add("shaking");
@@ -997,7 +1019,97 @@ function bell(base){
         drawing = false;
         drawBtn.disabled = false; againBtn.disabled = false;
       }
-      const readings = [
+      const picture=$("postImage"),savePic=$("savePic"),copyPic=$("copyPic"),sendPic=$("sendPic"),picNote=$("picNote");
+let picVersion=0,postFile=null,postText="",objectURL="";
+function clearPost(){
+  ++picVersion;
+  postFile=null;
+  if(objectURL)URL.revokeObjectURL(objectURL);
+  objectURL="";
+  picture.removeAttribute("src");
+  savePic.removeAttribute("href");
+  copyPic.disabled=true;
+  sendPic.hidden=true;
+  picNote.textContent="投稿画像を準備中…";
+}
+function picHint(){
+  picNote.textContent=!sendPic.hidden?"共有先でXを選んでね。画像が付かないときは保存して添付できます。":copyPic.hidden?"画像を保存し、Xの投稿画面で添付してね。":"画像をコピーして、Xの投稿画面に貼り付けてね。";
+}
+async function makePost(f,pct,info,post){
+  clearPost();
+  const version=picVersion;
+  const art=$("sceneImg");
+  try{
+    await art.decode();
+    if(version!==picVersion)return;
+    const canvas=document.createElement("canvas");
+    canvas.width=1080;canvas.height=1350;
+    const g=canvas.getContext("2d");
+    const dark=f.tier===5||f.tier===-2;
+    const ink=dark?"#fff7df":"#3d2318",red=dark?"#ffda83":"#aa1c22";
+    const gold=g.createLinearGradient(0,0,1080,1350);
+    ["#af7416","#ffe59b","#bb8631","#fff4ac","#ac6a15"].forEach((c,i)=>gold.addColorStop(i/4,c));
+    function rect(x,y,w,h,color){g.fillStyle=color;g.fillRect(x,y,w,h)}
+    function label(t,x,y,size,color,align="left",width=950,serif=false){
+      g.fillStyle=color;g.textAlign=align;g.textBaseline="middle";
+      g.font="bold "+size+"px "+(serif?'"Yu Mincho","Hiragino Mincho ProN","MS PMincho",serif':'"Yu Gothic","Hiragino Sans",sans-serif');
+      g.fillText(t,x,y,width);
+    }
+    rect(0,0,1080,1350,gold);
+    rect(10,10,1060,1330,dark?(f.tier===5?"#081c35":"#270e29"):"#fffaf0");
+    g.strokeStyle=gold;g.lineWidth=3;g.strokeRect(23,23,1034,1304);
+    g.drawImage(art,26,26,1028,1028);
+    rect(26,1054,1028,6,gold);
+    const shadow=g.createLinearGradient(0,895,0,1054);
+    shadow.addColorStop(0,"#00000000");shadow.addColorStop(1,"#130519cf");
+    rect(26,895,1028,159,shadow);
+    label("3-Sync  おみくじ",64,1004,41,"#fff3c9","left",430,true);
+    label(SCENES[f.scene].cap,1014,1004,31,"white","right",495);
+    label(f.rank,66,1132,78,red,"left",554,true);
+    label("シンク率  "+pct,1014,1134,40,ink,"right",365);
+    rect(66,1187,948,3,gold);
+    const a=Array.from(info);
+    const rows=[];
+    while(a.length){
+      let len=a.length>28?Math.ceil(a.length/2):a.length;
+      while(len<a.length&&"、。！？）」』…っゃゅょをがはにでとへ".includes(a[len]))len++;
+      rows.push(a.splice(0,len).join(""));
+    }
+    rows.forEach((line,i)=>label(line,540,rows.length===1?1255:1230+i*46,rows.length===1?38:33,ink,"center",945));
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/png"));
+    if(version!==picVersion)return;
+    if(!blob)throw Error("PNG");
+    postFile=new File([blob],"3Sync-"+f.rank+"-"+f.scene+".png",{type:"image/png"});
+    postText=post;
+    objectURL=URL.createObjectURL(postFile);
+    picture.alt=f.rank+"・"+SCENES[f.scene].cap+"・シンク率 "+pct+"・"+info;
+    picture.src=savePic.href=objectURL;
+    savePic.download=postFile.name;
+    copyPic.hidden=!(navigator.clipboard?.write && window.ClipboardItem);
+    copyPic.disabled=false;
+    sendPic.hidden=!(navigator.share && navigator.canShare?.({files:[postFile]}));
+    picHint();
+  }catch(e){
+    if(version===picVersion)picNote.textContent="画像を用意できませんでした。本文のみで投稿できます。";
+  }
+}
+sendPic.onclick=async()=>{
+  const file=postFile;
+  if(!file)return;
+  try{await navigator.share({files:[file],text:postText})}
+  catch(e){if(file===postFile&&e.name!=="AbortError")picNote.textContent="共有できませんでした。画像を保存してXで添付してね。"}
+};
+copyPic.onclick=async()=>{
+  const file=postFile;
+  if(!file)return;
+  try{
+    await navigator.clipboard.write([new ClipboardItem({"image/png":file})]);
+    if(file===postFile)picNote.textContent="画像をコピーしました。「Xで本文を開く」を押して、投稿欄に貼り付けてね。";
+  }catch(e){if(file===postFile)picNote.textContent="コピーできませんでした。画像を保存してXで添付してね。"}
+};
+
+
+const readings = [
  ["願望","願","今は願いを胸にしまって。次の新月にもう一度。","欲張ると迷いそう。願いを一つに絞ってみて。","手帳に書いた一行が、最初の一歩になるよ。","味方が現れる兆し。誰かに夢を話してみて。","願いが形になる時。届いた誘いに乗ってみよう。","三人の願いがひとつに重なる。扉はもう開いている。","願いはすでに受理された。署名欄には、あなたの知らない名前。"],
  ["恋愛","恋","返事を急かすとすれ違いそう。今夜はひと休み。","短い返信を深読みしすぎないでね。","次に会ったら、名前を呼んで挨拶してみて。","好きな曲を教え合うと、意外な共通点が見つかるよ。","素直な「会いたい」が、次の約束につながる予感。","二人の言葉がぴたりと重なる。照れずに続きを話してね。","赤い糸の先が、星図の外へ伸びている。"],
  ["金運","財","勢いで買うと後悔の予感。今夜はカートに残して。","小さな出費が重なりそう。使っていない会員証を点検。","古いポーチの中に、忘れていた小銭があるかも。","お目当ての品にうれしい値札。買い物は下見から。","欲しかったものを譲ってもらえるかも。お礼を忘れずに。","長く使える逸品との出会い。見る目に三姉妹のお墨付き！","財布の中に見知らぬ硬貨。表も裏も、こちらを見ている。"],
@@ -1050,6 +1162,7 @@ function fillReadings(f){
     u.searchParams.set("text",post);
     u.searchParams.set("url","https://luarietakamiya-dotcom.github.io/3sync-kuji/");
     share.href=u.href;
+    makePost(f,pct,info,post+"\n"+u.searchParams.get("url"));
   }
   select.onchange=updateLink;
   updateLink();
